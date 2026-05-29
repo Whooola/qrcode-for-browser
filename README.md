@@ -1,6 +1,6 @@
 # 选中文本转二维码
 
-基于 Tampermonkey/Greasemonkey 的浏览器用户脚本。
+基于 Tampermonkey/Greasemonkey 的浏览器用户脚本，完全离线可用。
 
 - **文本 → 二维码**：选中文本后右键或双击 Ctrl
 - **摄像头扫描**：无选中文本时双击 Ctrl，调用摄像头实时扫描二维码
@@ -52,5 +52,4 @@ const SCANNER_HELPER_URL = 'https://你的用户名.github.io/qrcode-for-browser
 ## 限制
 
 - 单次最多转换 2000 个字符（超出部分自动截断）
-- 摄像头扫描仅支持 HTTPS 页面
-- 依赖 `qrcode-generator` 和 `jsQR` 库（通过 CDN 加载，首次使用需联网）
+- 摄像头扫描仅 HTTPS 页面直接可用（HTTP 页面需配置 `SCANNER_HELPER_URL`）
