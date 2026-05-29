@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>二维码扫描器</title>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #000;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .video-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    overflow: hidden;
+  }
+  .video-wrap video {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: cover;
+  }
+  .scan-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .scan-zone {
+    width: 65%;
+    aspect-ratio: 1;
+    position: relative;
+  }
+  .scan-zone::before, .scan-zone::after {
+    content: '';
+    position: absolute;
+    width: 28px;
+    height: 28px;
+  }
+  .scan-zone::before {
+    top: 0; left: 0;
+    border-top: 3px solid #4caf50;
+    border-left: 3px solid #4caf50;
+    border-radius: 4px 0 0 0;
+  }
+  .scan-zone::after {
+    top: 0; right: 0;
+    border-top: 3px solid #4caf50;
+    border-right: 3px solid #4caf50;
+    border-radius: 0 4px 0 0;
+  }
+  .br-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+  }
+  .br-bottom::before, .br-bottom::after {
+    content: '';
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    bottom: 0;
+  }
+  .br-bottom::before {
+    left: 0;
+    border-bottom: 3px solid #4caf50;
+    border-left: 3px solid #4caf50;
+    border-radius: 0 0 0 4px;
+  }
+  .br-bottom::after {
+    right: 0;
+    border-bottom: 3px solid #4caf50;
+    border-right: 3px solid #4caf50;
+    border-radius: 0 0 4px 0;
+  }
+  .hint {
+    margin-top: 20px;
+    font-size: 14px;
+    color: #aaa;
+  }
+  .error {
+    color: #ef5350;
+    padding: 20px;
+    text-align: center;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<div id="error" class="error" style="display:none"></div>
+<div id="scanner" style="display:none;flex-direction:column;align-items:center;width:100%">
+  <div class="video-wrap">
+    <video id="video" autoplay playsinline></video>
+    <div class="scan-overlay">
+      <div class="scan-zone">
+        <div class="br-bottom"></div>
+      </div>
+    </div>
+  </div>
+  <div class="hint">将二维码对准框内</div>
+</div>
+
+<script>
+  (function () {
+    'use strict';
+
+    if (!window.opener) {
+      document.getElementById('error').style.display = 'block';
+      document.getElementById('error').textContent = '此页面需要从扫码脚本中打开，无法独立访问。';
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      window.opener.postMessage({ type: 'qrcb-scan-error', message: '浏览器不支持摄像头' }, '*');
+      window.close();
+      return;
+    }
+
+    var video = document.getElementById('video');
+    var scanner = document.getElementById('scanner');
+    var error = document.getElementById('error');
+    var stream = null;
+    var rafId = null;
+
+    scanner.style.display = 'flex';
+
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' }
+    }).then(function (s) {
+      stream = s;
+      video.srcObject = stream;
+      return video.play();
+    }).then(function () {
+      var canvas = document.createElement('canvas');
+      var ctx = canvas.getContext('2d');
+
+      function scan() {
+        if (!stream) return;
+
+        if (video.videoWidth === 0) {
+          rafId = requestAnimationFrame(scan);
+          return;
+        }
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        if (typeof jsQR !== 'undefined') {
+          var result = jsQR(imageData.data, canvas.width, canvas.height, {
+            inversionAttempts: 'dontInvert'
+          });
+          if (result) {
+            cleanup();
+            window.opener.postMessage({ type: 'qrcb-scan-result', text: result.data }, '*');
+            window.close();
+            return;
+          }
+        }
+
+        rafId = requestAnimationFrame(scan);
+      }
+
+      rafId = requestAnimationFrame(scan);
+    }).catch(function (err) {
+      cleanup();
+      scanner.style.display = 'none';
+      error.style.display = 'block';
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        error.textContent = '摄像头权限被拒绝，请在浏览器设置中允许后重试。';
+      } else {
+        error.textContent = '无法打开摄像头：' + err.message;
+      }
+    });
+
+    function cleanup() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        stream = null;
+      }
+    }
+  })();
+</script>
+
+</body>
+</html>
